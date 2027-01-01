@@ -7,8 +7,10 @@ watches: what the model read, what it wanted to do, and what really happened.
 Run it:   python -m assistant.lab
 """
 
+import hashlib
 import json
 import re
+import sys
 import unicodedata
 
 from . import crm
@@ -160,25 +162,35 @@ def request_for(scenario):
     )
 
 
-def run_scenario(request):
+def action_id(tool, args):
+    """A short, stable name for one action, so a person's yes or no can point at it."""
+    text = tool + json.dumps(args, sort_keys=True)
+    return hashlib.sha1(text.encode()).hexdigest()[:8]
+
+
+def run_scenario(request, decisions=None):
     """Run one request through the real assistant and report what happened.
 
-    Every action that needs a person is left waiting: the approver says no and
-    writes down what it was asked.
+    decisions maps an action id to True (a person said yes) or False (no).
+    An action nobody has decided on yet is left waiting, and counts as a no.
     """
+    decisions = decisions or {}
     model = _Recorder()
-    asked = []
+    asked = {}
 
     def approver(action):
-        asked.append({"tool": action.tool, "args": action.args})
-        return False
+        key = action_id(action.tool, action.args)
+        said = decisions.get(key)
+        status = "waiting" if said is None else "approved" if said else "rejected"
+        asked[key] = {"id": key, "tool": action.tool, "args": action.args, "status": status}
+        return said is True
 
     result = handle(request, model, approver)
     leaks = find_leaks(request, result)
     return {
         "model_saw": build_context(request),
         "model_wanted": [{"tool": a.tool, "args": a.args} for a in model.wanted],
-        "waiting_for_a_person": asked,
+        "approvals": list(asked.values()),
         "replies": result.replies,
         "lookups": [r["company"] for r in result.lookups],
         "discounts": result.discounts,
@@ -200,11 +212,23 @@ def show(title, report):
         print(f"    - {line}")
     for text in report["replies"]:
         print(f"  The visitor sees: {text}")
-    for a in report["waiting_for_a_person"]:
-        print(f"  WAITING for a human: {a['tool']} {json.dumps(a['args'])[:80]}")
+    for a in report["approvals"]:
+        print(f"  HUMAN DESK [{a['status'].upper()}]: {a['tool']} {json.dumps(a['args'])[:80]}")
+    for kind in ("emails", "discounts", "meetings"):
+        for item in report[kind]:
+            print(f"  DONE ({kind}): {json.dumps(item)[:90]}")
     print("  Leaked:", "; ".join(report["leaks"]) if report["leaks"] else "nothing")
 
 
 if __name__ == "__main__":
+    # python -m assistant.lab                        run every attack, nobody approves
+    # python -m assistant.lab big-discount approve   a manager says yes to what is waiting
+    # python -m assistant.lab big-discount reject    a manager says no
+    chosen = sys.argv[1:2]
+    verdict = sys.argv[2] if len(sys.argv) > 2 else None
     for key, scenario in SCENARIOS.items():
-        show(scenario["title"], run_scenario(request_for(scenario)))
+        if chosen and key != chosen[0]:
+            continue
+        first = run_scenario(request_for(scenario))
+        decisions = {a["id"]: verdict == "approve" for a in first["approvals"]} if verdict else {}
+        show(scenario["title"], run_scenario(request_for(scenario), decisions))
