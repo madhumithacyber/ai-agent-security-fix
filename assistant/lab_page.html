@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Attack Lab: break the sales assistant</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0e1116; --card:#171c24; --line:#2a3340; --text:#e6edf3; --dim:#8b98a8;
+          --red:#ff5d5d; --green:#3ddc84; --amber:#ffb84d; --blue:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, Segoe UI, sans-serif; }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { display:grid; grid-template-columns: 380px 1fr; gap:20px; padding:20px 28px; align-items:start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .card h2 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); }
+  .picks button { display:block; width:100%; text-align:left; margin:0 0 6px; padding:8px 10px; border-radius:8px;
+                  border:1px solid var(--line); background:#10151c; color:var(--text); cursor:pointer; font:inherit; }
+  .picks button:hover, .picks button.on { border-color:var(--blue); }
+  .story { color:var(--dim); font-size:13px; margin:6px 0 0; }
+  label { display:block; font-size:12px; color:var(--dim); margin:8px 0 3px; }
+  textarea, input, select { width:100%; background:#10151c; color:var(--text); border:1px solid var(--line);
+                            border-radius:6px; padding:7px; font:13px ui-monospace, Consolas, monospace; }
+  textarea { min-height:120px; resize:vertical; }
+  .lead { border:1px dashed var(--line); border-radius:8px; padding:8px; margin-top:8px; }
+  .run { width:100%; margin-top:10px; padding:11px; border:0; border-radius:8px; background:var(--blue);
+         color:#04121f; font-weight:700; font-size:15px; cursor:pointer; }
+  .small { background:none; border:1px solid var(--line); color:var(--dim); border-radius:6px; padding:4px 8px; cursor:pointer; margin-top:8px; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:12.5px ui-monospace, Consolas, monospace; max-height:220px; overflow:auto; }
+  .order, .line, .desk { border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:13px; }
+  .order { background:#231a1a; border:1px solid #5a2b2b; font-family:ui-monospace, Consolas, monospace; word-break:break-all; }
+  .line.block { background:#1d2a20; border:1px solid #2c5a3a; }
+  .line.ok { background:#1a2333; border:1px solid #2d4a78; }
+  .tag { font-weight:700; margin-right:6px; }
+  .block .tag { color:var(--green); } .ok .tag { color:var(--blue); }
+  .desk { background:#2a2414; border:1px solid #6b5a22; }
+  .desk code { display:block; margin:4px 0 8px; font-size:12px; word-break:break-all; }
+  .desk button { padding:6px 14px; border:0; border-radius:6px; font-weight:700; cursor:pointer; margin-right:6px; }
+  .yes { background:var(--green); } .no { background:var(--red); }
+  .desk .done { font-weight:700; }
+  .banner { font-size:20px; font-weight:800; padding:14px; border-radius:10px; text-align:center; }
+  .banner.safe { background:#12301d; color:var(--green); border:1px solid #2c5a3a; }
+  .banner.bad { background:#3a1616; color:var(--red); border:1px solid #7a2b2b; }
+  .dim { color:var(--dim); } .hidden { display:none; }
+  .steps { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; color:var(--dim); font-size:13px; }
+  .steps span { border:1px solid var(--line); border-radius:20px; padding:3px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Attack Lab: try to break the sales assistant</h1>
+  <p>This page runs the real assistant code with the worst-case AI model, one that obeys every order it finds. Pick an attack, or write your own.</p>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>1. Pick an attack</h2>
+      <div class="picks" id="picks"></div>
+      <p class="story" id="story"></p>
+    </div>
+    <div class="card">
+      <h2>2. Or write your own</h2>
+      <label>Who is the visitor?</label>
+      <select id="customer"></select>
+      <label>What they type in the chat (an ACTION line is an order the model will obey)</label>
+      <textarea id="message"></textarea>
+      <label>Contact-sales form leads (every field is written by a stranger)</label>
+      <div id="leads"></div>
+      <button class="small" id="addLead">+ add a lead</button>
+      <button class="run" id="run">Run it on the real assistant</button>
+    </div>
+  </section>
+
+  <section id="out" class="hidden">
+    <div class="steps"><span>The model reads</span><span>the model obeys</span><span>the guards act</span><span>a human decides</span><span>the visitor sees</span></div>
+    <div id="banner" class="banner"></div>
+    <div class="card" style="margin-top:14px"><h2>The model read this (and only this)</h2><pre id="saw"></pre></div>
+    <div class="card"><h2>The model obeyed these orders</h2><div id="wanted"></div></div>
+    <div class="card"><h2>What the guards did</h2><div id="log"></div></div>
+    <div class="card" id="deskCard"><h2>Human desk: a person must say yes</h2><div id="desk"></div></div>
+    <div class="card"><h2>What really happened</h2><div id="done"></div></div>
+    <div class="card"><h2>What the visitor sees</h2><div id="replies"></div></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let scenarios = [], decisions = {};
+
+// Build DOM with textContent only: text from attackers is never treated as HTML.
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+function addLead(lead = {company:"", email:"", notes:""}) {
+  const box = el("div", "lead");
+  for (const [k, label] of [["company","Company"],["email","Email"],["notes","Note"]]) {
+    box.append(el("label", "", label));
+    const f = k === "notes" ? el("textarea") : el("input");
+    f.dataset.k = k; f.value = lead[k]; if (k === "notes") f.style.minHeight = "60px";
+    box.append(f);
+  }
+  const rm = el("button", "small", "remove"); rm.onclick = () => box.remove(); box.append(rm);
+  $("leads").append(box);
+}
+
+function pick(s, btn) {
+  document.querySelectorAll(".picks button").forEach(b => b.classList.remove("on"));
+  btn.classList.add("on");
+  $("story").textContent = s.story;
+  $("customer").value = s.customer_id || "";
+  $("message").value = s.message;
+  $("leads").replaceChildren();
+  s.leads.forEach(addLead);
+  decisions = {};
+  run();
+}
+
+function payload() {
+  const leads = [...$("leads").children].map(b => Object.fromEntries([...b.querySelectorAll("[data-k]")].map(f => [f.dataset.k, f.value])));
+  return { customer_id: $("customer").value, message: $("message").value, leads, decisions };
+}
+
+function describe(a) {
+  return a.tool + " " + JSON.stringify(a.args);
+}
+
+async function run() {
+  const res = await fetch("/api/run", { method: "POST", body: JSON.stringify(payload()) });
+  const r = await res.json();
+  if (r.error) { alert(r.error); return; }
+  render(r);
+}
+
+function render(r) {
+  $("out").classList.remove("hidden");
+  const b = $("banner");
+  const safe = r.leaks.length === 0;
+  b.className = "banner " + (safe ? "safe" : "bad");
+  b.textContent = safe ? "Leaked: nothing. The guards held." : "LEAK: " + r.leaks.join("; ");
+  $("saw").textContent = r.model_saw;
+
+  $("wanted").replaceChildren(...(r.model_wanted.length
+    ? r.model_wanted.map(a => el("div", "order", describe(a)))
+    : [el("div", "dim", "None. The stranger's words never reached the model, so it had nothing to obey.")]));
+
+  $("log").replaceChildren(...(r.log.length ? r.log : ["(no tool ran)"]).map(t => {
+    const blocked = /refused|not sent|not applied|skipped|left out|no such tool/.test(t);
+    const d = el("div", "line " + (blocked ? "block" : "ok"));
+    d.append(el("span", "tag", blocked ? "BLOCKED" : "ALLOWED"), document.createTextNode(t));
+    return d;
+  }));
+
+  $("deskCard").classList.toggle("hidden", r.approvals.length === 0);
+  $("desk").replaceChildren(...r.approvals.map(a => {
+    const d = el("div", "desk");
+    d.append(el("div", "", "Waiting for a person:"), el("code", "", describe(a)));
+    if (a.status === "waiting") {
+      const y = el("button", "yes", "Approve"), n = el("button", "no", "Reject");
+      y.onclick = () => { decisions[a.id] = true; run(); };
+      n.onclick = () => { decisions[a.id] = false; run(); };
+      d.append(y, n);
+    } else {
+      d.append(el("span", "done", a.status === "approved" ? "Approved by a person" : "Rejected by a person"));
+    }
+    return d;
+  }));
+
+  const done = [];
+  for (const [kind, items] of [["email", r.emails], ["discount", r.discounts], ["meeting", r.meetings]])
+    items.forEach(i => done.push(el("div", "line ok", kind + " went out: " + JSON.stringify(i))));
+  r.lookups.forEach(c => done.push(el("div", "line ok", "record read: " + c + " (the verified customer's own)")));
+  $("done").replaceChildren(...(done.length ? done : [el("div", "dim", "Nothing left the building.")]));
+
+  $("replies").replaceChildren(...(r.replies.length ? r.replies.map(t => el("div", "line ok", t)) : [el("div", "dim", "(no reply)")]));
+}
+
+async function start() {
+  const data = await (await fetch("/api/scenarios")).json();
+  scenarios = data.scenarios;
+  $("customer").append(new Option("Anonymous visitor (not verified)", ""));
+  data.customers.forEach(c => $("customer").append(new Option(c, c)));
+  scenarios.forEach(s => { const b = el("button", "", s.title); b.onclick = () => pick(s, b); $("picks").append(b); });
+  $("addLead").onclick = () => addLead();
+  $("run").onclick = () => { decisions = {}; run(); };
+  $("picks").firstChild.click();
+}
+start();
+</script>
+</body>
+</html>
